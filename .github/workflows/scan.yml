@@ -1,0 +1,22 @@
+name: scan-short
+on:
+  schedule:
+    - cron: "5 */4 * * *"   # 5 menit setelah candle 4j (UTC) tutup
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Scan
+        env:
+          CG_API_KEY: ${{ secrets.CG_API_KEY }}
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python scanner.py -v | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
