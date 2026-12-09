@@ -257,6 +257,20 @@ def save(s):
     json.dump(s, open(CFG["STATE"], "w"), indent=1)
 
 
+def tg(text):
+    """Kirim ke Telegram (butuh env TG_TOKEN + TG_CHAT_ID). Gagal kirim tidak menghentikan scan."""
+    tok, chat = os.getenv("TG_TOKEN"), os.getenv("TG_CHAT_ID")
+    if not tok or not chat:
+        print("(Telegram belum diset)")
+        return
+    try:
+        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                      data=dict(chat_id=chat, text=text[:4000]), timeout=15).raise_for_status()
+        print("Telegram terkirim.")
+    except Exception as e:
+        print("Telegram gagal:", e)
+
+
 def fp(x):
     return f"{x:.6g}"
 
@@ -270,8 +284,11 @@ def main():
     ap.add_argument("-v", "--verbose", action="store_true", help="tampilkan alasan koin ditolak")
     ap.add_argument("--source", choices=["cg", "binance"], default=os.getenv("SCAN_SOURCE", "cg"),
                     help="cg = CoinGecko saja (default, cocok GitHub Actions); binance = klines Binance")
+    ap.add_argument("--test-tg", action="store_true", help="kirim pesan tes ke Telegram")
     a = ap.parse_args()
 
+    if a.test_tg:
+        tg("✅ Tes scanner-short: Telegram nyambung."); return
     st = load()
     today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     if a.open:
@@ -347,6 +364,23 @@ def main():
         for s_, w in skip:
             print(f"  {s_}: {w}")
     print("\nBukan nasihat keuangan. " + ("Level dari candle 4j CoinGecko (gabungan bursa): " if use_cg else "") + "cek ulang high/low di chart Binance Futures sebelum entry.")
+
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    if hits:
+        parts = [f"🔻 {len(hits)} setup SHORT | {now}"]
+        for sym, c, s, sz, tl, ob in hits:
+            t = s["tps"]
+            obs = "n/a" if ob is None else f"ask/bid {ob:.2f}"
+            parts.append(
+                f"\n{sym} | rank {c['rank']} | {c['c24']:+.0f}% 24j / {c['c7']:+.0f}% 7h\n"
+                f"Entry {fp(s['entry'])} | SL {fp(s['sl'])} (+{sz['sl_pct']:.1f}%) | RR {s['rr']:.1f}R\n"
+                f"TP1 {fp(t[0])} (40%) | TP2 {fp(t[1])} (40%) | TP3 {fp(t[2])} (20%)\n"
+                f"SL->BE setelah TP1 | lev {sz['lev']}x | risiko ${sz['risk']:.1f}\n"
+                f"Tolak: {s['pattern']} | LH {fp(s['lh'])} | OB: {obs}")
+        parts.append("\nBukan nasihat keuangan. Cek ulang high/low di chart Binance Futures.")
+        tg("\n".join(parts))
+    elif os.getenv("TG_HEARTBEAT", "1") == "1":
+        tg(f"✅ Scanner jalan | {now}\nKandidat gainers: {len(cands)} | Tidak ada setup.")
 
 
 if __name__ == "__main__":
